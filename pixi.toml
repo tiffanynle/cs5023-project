@@ -8,3 +8,7 @@ version = "0.1.0"
 [tasks]
 
 [dependencies]
+ros2-cv-bridge = ">=4.1.0,<5"
+ultralytics = ">=8.4.182,<9"
+python = "3.12.*"
+opencv = ">=5.0.0,<6"
