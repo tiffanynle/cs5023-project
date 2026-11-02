@@ -42,17 +42,10 @@ def generate_launch_description():
             ),
             Node(
                 package="proj1",
-                executable="random_turn_node",
-                name="random_turn",
+                executable="seen_memory_node",
+                name="seen_memory",
                 output="screen",
-                parameters=[{"use_sim_time": False}]
-            ),
-            Node(
-                package="proj1",
-                executable="move_forward_node",
-                name="move_forward",
-                output="screen",
-                parameters=[{"use_sim_time": False}]
+                parameters=[{"use_sim_time": False}] 
             ),
             Node(
                 package="proj1",

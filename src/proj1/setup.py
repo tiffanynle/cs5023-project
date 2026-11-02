@@ -30,8 +30,7 @@ setup(
         'console_scripts': [
             'halt_node = proj1.halt_collisions:main',
             'avoid_node = proj1.avoid_sym:main',
-            'random_turn_node = proj1.random_turn:main',
-            'move_forward_node = proj1.move_forward:main',
+            'seen_memory_node = proj1.seen_memory:main',
             'robot_controller_node = proj1.controller:main'
         ],
     },

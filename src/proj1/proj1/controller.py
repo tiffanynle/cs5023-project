@@ -15,14 +15,12 @@ class Controller(Node):
         self.halt_sub = self.create_subscription(TwistStamped, "/halt_collision", lambda msg: self.callback(msg, "/halt_collision"), 10)
         self.teleop_sub = self.create_subscription(TwistStamped, "/teleop", lambda msg: self.callback(msg, "/teleop"), 10)
         self.sym_sub = self.create_subscription(TwistStamped, "/obj_sensor", lambda msg: self.callback(msg, "/obj_sensor"), 10)
-        self.turn_sub = self.create_subscription(TwistStamped, "/random_turn", lambda msg: self.callback(msg, "/random_turn"), 10)
-        self.forward_sub = self.create_subscription(TwistStamped, "/forward", lambda msg: self.callback(msg, "/forward"), 10)
+        self.delib_path_sub = self.create_subscription(TwistStamped, "/delib_path", lambda msg: self.callback(msg, "/delib_path"), 10)
 
         self.halt_vel = None
         self.teleop_vel = None
         self.obj_vel = None
-        self.turn_vel = None
-        self.forward_vel = None
+        self.path_vel = None
         
         self.teleop_timer = 0
 
@@ -42,20 +40,18 @@ class Controller(Node):
             # Reset teleop after timer
             if self.teleop_timer == 0:
                 self.teleop_vel = None
+
         elif self.obj_vel:
             self.get_logger().info("Obstacle detected. Turning...")
             self.publisher.publish(self.obj_vel)
-        elif self.turn_vel:
-            self.get_logger().info("Moved forward 1ft. Turning...")
-            self.publisher.publish(self.turn_vel)
-        elif self.forward_vel:
-            self.get_logger().info("Driving forward...")
-            self.publisher.publish(self.forward_vel)
+        elif self.path_vel:
+            self.get_logger().info("Deliberating Path...")
+            self.publisher.publish(self.path_vel)
 
         self.halt_vel = None
         self.obj_vel = None
         self.turn_vel = None
-        self.forward_vel = None
+        self.path_vel = None
 
 
     def callback(self, msg, topic):
@@ -69,11 +65,8 @@ class Controller(Node):
         elif topic == "/obj_sensor":
             self.obj_vel = msg
             return
-        elif topic == "/random_turn":
-            self.turn_vel = msg
-            return
-        elif topic == "/forward":
-            self.forward_vel = msg
+        elif topic == "/delib_path":
+            self.path_vel = msg
             return
         
 def main(args=None):
