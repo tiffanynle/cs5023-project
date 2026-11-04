@@ -2,7 +2,7 @@ import os
 from glob import glob
 from setuptools import find_packages, setup
 
-package_name = 'proj1'
+package_name = 'project'
 
 setup(
     name=package_name,
@@ -28,10 +28,11 @@ setup(
     },
     entry_points={
         'console_scripts': [
-            'halt_node = proj1.halt_collisions:main',
-            'avoid_node = proj1.avoid_sym:main',
-            'seen_memory_node = proj1.seen_memory:main',
-            'robot_controller_node = proj1.controller:main'
+            'halt_node = project.halt_collisions:main',
+            'avoid_node = project.avoid_sym:main',
+            'seen_memory_node = project.seen_memory:main',
+            'path_planning_node = project.path_planning:main',
+            'robot_controller_node = project.controller:main'
         ],
     },
 )

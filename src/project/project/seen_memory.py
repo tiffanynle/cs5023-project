@@ -17,7 +17,7 @@ class SeenMemoryNode(Node):
         self.seen_grid = None
         self.map_info = None
 
-        self.timer = self.create_timer(0.5, self.update_seen_space)
+        # self.timer = self.create_timer(0.5, self.update_seen_space)
 
         self.get_logger().info("Seen memory node has started")
 
