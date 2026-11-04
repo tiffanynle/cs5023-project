@@ -5,3 +5,8 @@
 # pycache files
 __pycache__/
 *.pyc
+
+# folders that and built when bp
+build/
+install/
+log/
