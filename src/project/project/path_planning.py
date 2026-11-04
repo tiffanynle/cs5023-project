@@ -23,8 +23,9 @@ class PathPlanningNode(Node):
         
         self.global_map = None
         self.map_info = None
+        self.is_navigating = False
 
-        self.timer = self.create_timer(0.5, self.update_seen_space)
+        self.timer = self.create_timer(0.5, self.plan_and_navigate)
 
         self.get_logger().info("Seen memory node has started")
 
@@ -40,9 +41,9 @@ class PathPlanningNode(Node):
         self.global_map = np.array(msg.data, dtype=np.int8).reshape((height, width))
 
         # Initialize the seen grid with -1 (unknown)
-        if self.seen_grid is None:
-            self.seen_grid = np.full((height, width), -1, dtype=np.int8)
-            self.get_logger().info(f"Initialized seen_grid: {width}x{height} at {msg.info.resolution} m/cell")
+        # if self.seen_grid is None:
+        #     self.seen_grid = np.full((height, width), -1, dtype=np.int8)
+        #     self.get_logger().info(f"Initialized seen_grid: {width}x{height} at {msg.info.resolution} m/cell")
 
     def find_largest_empty_space(self):
         # Checks if global map exists
