@@ -52,51 +52,10 @@ def generate_launch_description():
                     Node(package='project', executable='seen_memory_node', name='seen_memory', output='screen', parameters=[{'use_sim_time': False}]),
                     Node(package='project', executable='path_planning_node', name='path_planning', output='screen', parameters=[{'use_sim_time': False}]),
                     Node(package='project', executable='robot_controller_node', name='robot_controller', output='screen', parameters=[{'use_sim_time': False}]),
+                    Node(package="project", executable="ultralytics_node", name="ultralytics_detection", output="screen", parameters=[{"use_sim_time": False}]),
                 ]
+
             ),
-            # setup halt collisions node
-            Node(
-                package='project',
-                executable='halt_node',
-                name='halt_collisions',
-                output='screen',
-                parameters=[{'use_sim_time': False}]
-            ),
-            # # setup avoid node
-            Node(
-                package='project',
-                executable='avoid_node',
-                name='avoid_sym',
-                output='screen',
-                parameters=[{'use_sim_time': False}]
-            ),
-            Node(
-                package="project",
-                executable="seen_memory_node",
-                name="seen_memory",
-                output="screen",
-                parameters=[{"use_sim_time": False}] 
-            ),
-            Node(
-                package="project",
-                executable="path_planning_node",
-                name="path_planning",
-                output="screen",
-                parameters=[{"use_sim_time": False}] 
-            ),
-            Node(
-                package="project",
-                executable="robot_controller_node",
-                name="robot_controller",
-                output="screen",
-                parameters=[{"use_sim_time": False}]
-            ),
-             Node(
-                package="project",
-                executable="ultralytics_node",
-                name="ultralytics_detection",
-                output="screen",
-                parameters=[{"use_sim_time": False}]
-            ),
+
         ]
     )

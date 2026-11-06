@@ -29,7 +29,15 @@ class UltralyticsNode(Node):
     def callback(self, message):
         """Publish the annotated camera frame."""
         image = self.bridge.imgmsg_to_cv2(message, desired_encoding="bgr8")
-        annotated = self.model(image)[0].plot(show=False)
+        
+        # Disable YOLO's default verbose terminal output
+        results = self.model(image, verbose=False)
+        result = results[0]
+        
+        # Use ROS2s throttled logger to print every 5 seconds
+        self.get_logger().info(f"Detections: {result.verbose()}", throttle_duration_sec=5.0)
+        
+        annotated = result.plot(show=False)
         self.publisher.publish(self.bridge.cv2_to_imgmsg(annotated, encoding="bgr8"))
 
 

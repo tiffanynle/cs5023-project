@@ -23,6 +23,7 @@ class Controller(Node):
         self.path_vel = None
         
         self.teleop_timer = 0
+        self.message_timer = 5.0
 
         # timer setup
         timer_period = 0.05  # seconds
@@ -30,10 +31,10 @@ class Controller(Node):
 
     def timer_callback(self):
         if self.halt_vel:
-            self.get_logger().info("Collision detected. Halting...")
+            self.get_logger().info("Collision detected. Halting...", throttle_duration_sec=self.message_timer)
             self.publisher.publish(self.halt_vel)
         elif self.teleop_vel:
-            self.get_logger().info("Keyboard teleop command received...")
+            self.get_logger().info("Keyboard teleop command received...", throttle_duration_sec=self.message_timer)
             self.publisher.publish(self.teleop_vel)
             self.teleop_timer -= 1
             
@@ -42,10 +43,10 @@ class Controller(Node):
                 self.teleop_vel = None
 
         elif self.obj_vel:
-            self.get_logger().info("Obstacle detected. Turning...")
+            self.get_logger().info("Obstacle detected. Turning...", throttle_duration_sec=self.message_timer)
             self.publisher.publish(self.obj_vel)
         elif self.path_vel:
-            self.get_logger().info("Deliberating Path...")
+            self.get_logger().info("Deliberating Path...", throttle_duration_sec=self.message_timer)
             self.publisher.publish(self.path_vel)
 
         self.halt_vel = None
