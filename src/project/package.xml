@@ -20,7 +20,8 @@
   <depend>geometry_msgs</depend>
   <depend>nav2_msgs</depend>
   <depend>rclpy_action</depend>
-
+  <depend>lifecycle_msgs</depend>
+  
   <export>
     <build_type>ament_python</build_type>
   </export>
