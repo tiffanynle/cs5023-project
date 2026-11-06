@@ -14,6 +14,7 @@ setup(
         ('share/' + package_name, ['package.xml']),
 	(os.path.join('share', package_name, 'launch'), glob('launch/*')),
 	(os.path.join('share', package_name, 'worlds'), glob('worlds/*')),
+	(os.path.join('share', package_name, 'models'), glob('models/*')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -32,7 +33,8 @@ setup(
             'avoid_node = project.avoid_sym:main',
             'seen_memory_node = project.seen_memory:main',
             'path_planning_node = project.path_planning:main',
-            'robot_controller_node = project.controller:main'
+            'robot_controller_node = project.controller:main',
+            'ultralytics_node = project.ultralytics:main'
         ],
     },
 )
