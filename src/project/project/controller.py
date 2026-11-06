@@ -25,7 +25,7 @@ class Controller(Node):
         self.teleop_timer = 0
 
         # timer setup
-        timer_period = 0.2  # seconds
+        timer_period = 0.05  # seconds
         self.timer = self.create_timer(timer_period, self.timer_callback)
 
     def timer_callback(self):
