@@ -5,12 +5,11 @@ from launch.substitutions import PathJoinSubstitution
 from launch_ros.actions import Node, SetRemap
 from launch_ros.substitutions import FindPackageShare
 
-def generate_launch_description():
-    pkg_path = FindPackageShare("project")
 
+def generate_launch_description():
     return LaunchDescription(
         [
-            # Enable SLAM
+            # Start SLAM and lightweight reactive safety nodes
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
                     PathJoinSubstitution(
@@ -23,39 +22,79 @@ def generate_launch_description():
                 ),
                 launch_arguments={'use_sim_time': 'false'}.items(),
             ),
-
-            # Enable Nav2
-            GroupAction(
-                actions=[
-                    SetRemap(src='/cmd_vel', dst='/delib_path'),
-                    SetRemap(src='cmd_vel', dst='/delib_path'),
-                    IncludeLaunchDescription(
-                        PythonLaunchDescriptionSource(
-                            PathJoinSubstitution(
-                                [
-                                    FindPackageShare('turtlebot4_navigation'),
-                                    'launch',
-                                    'nav2.launch.py',
-                                ]
-                            )
-                        ),
-                        launch_arguments={'use_sim_time': 'false'}.items(),
-                    ),
-                ]
+            Node(
+                package='project',
+                executable='halt_node',
+                name='halt_collisions',
+                output='screen',
+                parameters=[{'use_sim_time': False}],
+            ),
+            Node(
+                package='project',
+                executable='avoid_node',
+                name='avoid_sym',
+                output='screen',
+                parameters=[{'use_sim_time': False}],
+            ),
+            Node(
+                package='project',
+                executable='robot_controller_node',
+                name='robot_controller',
+                output='screen',
+                parameters=[{'use_sim_time': False}],
             ),
 
+            # Start Nav2 after SLAM is up
             TimerAction(
                 period=5.0,
                 actions=[
-                    Node(package='project', executable='halt_node', name='halt_collisions', output='screen', parameters=[{'use_sim_time': False}]),
-                    Node(package='project', executable='avoid_node', name='avoid_sym', output='screen', parameters=[{'use_sim_time': False}]),
-                    Node(package='project', executable='seen_memory_node', name='seen_memory', output='screen', parameters=[{'use_sim_time': False}]),
-                    Node(package='project', executable='path_planning_node', name='path_planning', output='screen', parameters=[{'use_sim_time': False}]),
-                    Node(package='project', executable='robot_controller_node', name='robot_controller', output='screen', parameters=[{'use_sim_time': False}]),
-                    Node(package="project", executable="ultralytics_node", name="ultralytics_detection", output="screen", parameters=[{"use_sim_time": False}]),
-                ]
-
+                    GroupAction(
+                        actions=[
+                            SetRemap(src='/cmd_vel', dst='/delib_path'),
+                            SetRemap(src='cmd_vel', dst='/delib_path'),
+                            IncludeLaunchDescription(
+                                PythonLaunchDescriptionSource(
+                                    PathJoinSubstitution(
+                                        [
+                                            FindPackageShare('turtlebot4_navigation'),
+                                            'launch',
+                                            'nav2.launch.py',
+                                        ]
+                                    )
+                                ),
+                                launch_arguments={'use_sim_time': 'false'}.items(),
+                            ),
+                        ]
+                    )
+                ],
             ),
 
+            # Start CV/Planning nodes AFTER Nav2 lifecycle bringup finishes
+            TimerAction(
+                period=18.0,
+                actions=[
+                    Node(
+                        package='project',
+                        executable='seen_memory_node',
+                        name='seen_memory',
+                        output='screen',
+                        parameters=[{'use_sim_time': False}],
+                    ),
+                    Node(
+                        package='project',
+                        executable='path_planning_node',
+                        name='path_planning',
+                        output='screen',
+                        parameters=[{'use_sim_time': False}],
+                    ),
+                    Node(
+                        package='project',
+                        executable='ultralytics_node',
+                        name='ultralytics_detection',
+                        output='screen',
+                        parameters=[{'use_sim_time': False}],
+                    ),
+                ],
+            ),
         ]
     )
