@@ -31,10 +31,11 @@ class HaltCollisionNode(Node):
         """
         This is called each time bumper_contact sends a message 
         """
-        # TODO: fix ts
         for det in msg.detections:
             if det.type == 1: # BUMPED
-                self.timeout = 5
+                self.timeout = 35
+                self.get_logger().warn("Collisions! ~>.<~")
+
         # if msg.contacts:
             # self.timeout = 5
 
@@ -52,11 +53,13 @@ class HaltCollisionNode(Node):
             # setup cmd based on TwistStamped interface
 
             msg.twist.linear.x = 0.0
-            msg.twist.angular.z = 0.0
+            msg.twist.angular.z = self.angular_vel # Turn aggressively
+            self.cmd_pub.publish(msg)
+            self.timeout -= 1
 
             # publish cmd
             self.cmd_pub.publish(msg)
-            self.get_logger().warn("Collisions! ~>.<~")
+ 
 
 
 def main(args=None):
