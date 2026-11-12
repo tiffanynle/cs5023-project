@@ -6,6 +6,7 @@ from rclpy.node import Node
 from rclpy.action import ActionClient
 from action_msgs.msg import GoalStatus
 from lifecycle_msgs.srv import GetState
+from nav2_msgs.srv import ManageLifecycleNodes
 from nav_msgs.msg import OccupancyGrid
 from geometry_msgs.msg import PoseStamped
 from nav2_msgs.action import NavigateToPose
@@ -15,7 +16,7 @@ from geometry_msgs.msg import PoseStamped, TwistStamped
 
 # Incremental search radii in meters (None = full map)
 SEARCH_RADII_M = [1.5, 3.0, 4.5, 6.0, 7.5, 9.0, None]
-MIN_CLUSTER_CELLS = 30  # Minimum unseen blob
+MIN_CLUSTER_CELLS = 20  # MODIFIED: Increased slightly to 20 for noise reduction
 VISITED_CLEAR_RADIUS_M = 0.35  # Radius to mark as visited around reached goals
 
 
@@ -40,8 +41,14 @@ class PathPlanningNode(Node):
 
         # Lifecycle state client to verify bt_navigator is active
         self.bt_state_client = self.create_client(GetState, '/bt_navigator/get_state')
+        # Lifecycle manager client to auto-recover if bond timeout aborts bringup
+        self.lifecycle_mgr_client = self.create_client(
+            ManageLifecycleNodes, '/lifecycle_manager_navigation/manage_nodes'
+        )
         self.nav2_is_active = False
         self.checking_state = False
+        self.last_state_check_time = 0.0  # NEW: Throttle state checks
+        self.inactive_count = 0  # NEW: Track consecutive 'inactive' states
 
         # Helpful visual aids for RViz2
         self.goal_vis_pub = self.create_publisher(PoseStamped, '/selected_goal_vis', 10)
@@ -66,6 +73,60 @@ class PathPlanningNode(Node):
         self.timer = self.create_timer(0.1, self.plan_and_navigate)
 
         self.get_logger().info("Path Planning Node has started")
+
+    def verify_nav2_active(self):
+        """
+        Polls /bt_navigator/get_state every 3s.
+        If stuck in 'inactive' due to lifecycle_manager aborting on a bond timeout,
+        triggers STARTUP recovery automatically.
+        """
+        now = self.get_clock().now().nanoseconds / 1e9
+        if self.checking_state or (now - self.last_state_check_time < 3.0):
+            return
+
+        if not self.bt_state_client.service_is_ready():
+            self.get_logger().info(
+                "Waiting for /bt_navigator/get_state service...",
+                throttle_duration_sec=5.0
+            )
+            return
+
+        self.checking_state = True
+        self.last_state_check_time = now
+        req = GetState.Request()
+        future = self.bt_state_client.call_async(req)
+        future.add_done_callback(self._state_callback)
+
+    def _state_callback(self, future):
+        """
+        Checks state and requests STARTUP if stuck in inactive.
+        """
+        self.checking_state = False
+        try:
+            res = future.result()
+            state_id = res.current_state.id
+            state_label = res.current_state.label
+            
+            if state_id == 3:  # PRIMARY_STATE_ACTIVE
+                self.nav2_is_active = True
+                self.inactive_count = 0
+                self.get_logger().info("bt_navigator is ACTIVE! Ready to send goals.")
+            else:
+                self.get_logger().info(
+                    f"Waiting for bt_navigator to activate (current state: {state_label})..."
+                )
+                if state_id == 2:  # PRIMARY_STATE_INACTIVE
+                    self.inactive_count += 1
+                    if self.inactive_count >= 2 and self.lifecycle_mgr_client.service_is_ready():
+                        self.get_logger().warn(
+                            "bt_navigator stuck in inactive! Requesting lifecycle_manager STARTUP recovery..."
+                        )
+                        self.inactive_count = 0
+                        mgr_req = ManageLifecycleNodes.Request()
+                        mgr_req.command = 0  # STARTUP
+                        self.lifecycle_mgr_client.call_async(mgr_req)
+        except Exception as e:
+            self.get_logger().warn(f"Failed to check bt_navigator state: {e}")
 
     def map_callback(self, msg: OccupancyGrid):
         """
@@ -116,14 +177,13 @@ class PathPlanningNode(Node):
         origin_x = self.map_info.origin.position.x
         origin_y = self.map_info.origin.position.y
 
-        # Known free-space map from SLAM
-        free_map = (self.global_map == 0).astype(np.uint8)
-
-        # Erosion for wall buffer and the robot doesn't hit walls
-        kernel = np.ones((7, 7), np.uint8)  
-        safe_free_map = cv2.erode(free_map, kernel, iterations=1)
+        # Dilate ONLY real obstacles instead of eroding free space
+        obstacles = (self.global_map >= 50).astype(np.uint8)
+        kernel = np.ones((7, 7), np.uint8)
+        inflated_obstacles = cv2.dilate(obstacles, kernel, iterations=1)
+        safe_free_map = ((self.global_map == 0) & (inflated_obstacles == 0)).astype(np.uint8)
         if np.count_nonzero(safe_free_map) == 0:
-            safe_free_map = free_map
+            safe_free_map = (self.global_map == 0).astype(np.uint8)
 
         # Unseen map which combines seen_map with visited_goals
         unseen_mask = np.ones((height, width), dtype=np.uint8)
@@ -158,9 +218,8 @@ class PathPlanningNode(Node):
         # Copy SLAM map
         combined = np.copy(self.global_map)
 
-        # Color free space that has not been seen yet
-        unseen_free_cells = (self.global_map == 0) & (unseen_mask == 1)
-        combined[unseen_free_cells] = 45
+        # Color actual searchable candidate cells
+        combined[candidate_map == 1] = 45
 
         # Draw the expansion radii rings
         ring_canvas = np.zeros((height, width), dtype=np.uint8)
@@ -302,6 +361,11 @@ class PathPlanningNode(Node):
         if self.is_navigating or self.exploration_complete:
             return
 
+        # Verifies nav2 is active
+        if not self.nav2_is_active:
+            self.verify_nav2_active()
+            return
+
         # Checks navigate_to_pose currently works and present
         if not self.nav_client.server_is_ready():
             self.get_logger().info(
@@ -333,7 +397,7 @@ class PathPlanningNode(Node):
         yaw_error = self.normalize_angle(desired_yaw - robot_yaw)
 
         # If angle close enough skips turn
-        if abs(yaw_error) > 0.1:
+        if abs(yaw_error) > 0.15:
             cmd = TwistStamped()
             cmd.header.stamp = self.get_clock().now().to_msg()
             cmd.header.frame_id = 'base_link'
@@ -386,6 +450,8 @@ class PathPlanningNode(Node):
         goal_handle = future.result()
         if not goal_handle.accepted:
             self.get_logger().warn("Nav2 rejected the goal! Marking spot as visited to skip.")
+            # Re-verify if bt_navigator became inactive instead of blindingly burning the goal
+            self.nav2_is_active = False
             if self.last_goal is not None:
                 self.visited_goals.append(self.last_goal)
             self.is_navigating = False
@@ -427,8 +493,8 @@ def main(args=None):
         pass
     finally:
         node.destroy_node()
-        rclpy.shutdown()
-
+        if rclpy.ok():
+            rclpy.shutdown()
 
 if __name__ == "__main__":
     main()

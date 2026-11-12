@@ -75,9 +75,9 @@ def main(args=None):
     except KeyboardInterrupt:
         pass
     finally:
-        # close everything properly
         halt_node.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':
