@@ -105,8 +105,8 @@ class SeenMemoryNode(Node):
 
     def update_seen_space(self):
         """
-        Looks up the robot's current pose and raycasts a 0.5m viewing cone in front
-        of the robot, marking seen free cells as 0 in seen_grid.
+        Looks up the robot's current pose and raycasts a viewing cone at a identfiable range (1m rn) 
+        in front of the robot, marking seen free cells as 0 in seen_grid.
         """
         if self.global_map is None or self.seen_grid is None or self.map_info is None:
             return
@@ -150,7 +150,7 @@ class SeenMemoryNode(Node):
                         if self.global_map[rr, cc] == 0:
                             self.seen_grid[rr, cc] = 0
 
-        # Raycast the 0.5m cone across the camera's horizontal FOV
+        # Raycast the identifying distance cone across the camera's horizontal FOV
         half_fov_rad = math.radians(CAMERA_HFOV_DEG / 2.0)
         angle_step_rad = math.radians(RAY_ANGLE_STEP_DEG)
         num_rays = int(round(CAMERA_HFOV_DEG / RAY_ANGLE_STEP_DEG)) + 1

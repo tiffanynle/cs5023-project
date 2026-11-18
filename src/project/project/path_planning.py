@@ -16,7 +16,7 @@ from geometry_msgs.msg import PoseStamped, TwistStamped
 
 # Incremental search radii in meters (None = full map)
 SEARCH_RADII_M = [1.5, 3.0, 4.5, 6.0, 7.5, 9.0, None]
-MIN_CLUSTER_CELLS = 20  # MODIFIED: Increased slightly to 20 for noise reduction
+MIN_CLUSTER_CELLS = 20  # Increased slightly to 20 for noise reduction
 VISITED_CLEAR_RADIUS_M = 0.35  # Radius to mark as visited around reached goals
 
 
@@ -47,8 +47,8 @@ class PathPlanningNode(Node):
         )
         self.nav2_is_active = False
         self.checking_state = False
-        self.last_state_check_time = 0.0  # NEW: Throttle state checks
-        self.inactive_count = 0  # NEW: Track consecutive 'inactive' states
+        self.last_state_check_time = 0.0  # Throttle state checks
+        self.inactive_count = 0  # Track consecutive 'inactive' states
 
         # Helpful visual aids for RViz2
         self.goal_vis_pub = self.create_publisher(PoseStamped, '/selected_goal_vis', 10)
