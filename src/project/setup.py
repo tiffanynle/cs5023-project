@@ -30,7 +30,6 @@ setup(
     entry_points={
         'console_scripts': [
             'halt_node = project.halt_collisions:main',
-            'avoid_node = project.avoid_sym:main',
             'seen_memory_node = project.seen_memory:main',
             'path_planning_node = project.path_planning:main',
             'robot_controller_node = project.controller:main',

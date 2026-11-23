@@ -12,7 +12,7 @@ def generate_launch_description():
             # Force all launched nodes to be standard CLIENTs, not SUPER_CLIENTs
             SetEnvironmentVariable(name='ROS_SUPER_CLIENT', value='False'),
 
-            # 1. Start SLAM at t = 0.0s
+            # Start SLAM at t = 0.0s
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
                     PathJoinSubstitution(
@@ -26,7 +26,7 @@ def generate_launch_description():
                 launch_arguments={'use_sim_time': 'false'}.items(),
             ),
 
-            # 2. Start Nav2 at t = 6.0s (after SLAM finishes activating)
+            # Start Nav2 at t = 6.0s (after SLAM finishes activating)
             TimerAction(
                 period=6.0,
                 actions=[
@@ -51,7 +51,7 @@ def generate_launch_description():
                 ],
             ),
 
-            # 3. Start Project Nodes at t = 25.0s
+            # Start Project Nodes at t = 25.0s
             TimerAction(
                 period=25.0,
                 actions=[
@@ -59,13 +59,6 @@ def generate_launch_description():
                         package='project',
                         executable='halt_node',
                         name='halt_collisions',
-                        output='screen',
-                        parameters=[{'use_sim_time': False}],
-                    ),
-                    Node(
-                        package='project',
-                        executable='avoid_node',
-                        name='avoid_sym',
                         output='screen',
                         parameters=[{'use_sim_time': False}],
                     ),

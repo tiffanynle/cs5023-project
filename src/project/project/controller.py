@@ -14,12 +14,10 @@ class Controller(Node):
         # we use one callback to filter and prioritize actions by topic
         self.halt_sub = self.create_subscription(TwistStamped, "/halt_collision", lambda msg: self.callback(msg, "/halt_collision"), 10)
         self.teleop_sub = self.create_subscription(TwistStamped, "/teleop", lambda msg: self.callback(msg, "/teleop"), 10)
-        self.sym_sub = self.create_subscription(TwistStamped, "/obj_sensor", lambda msg: self.callback(msg, "/obj_sensor"), 10)
         self.delib_path_sub = self.create_subscription(TwistStamped, "/delib_path", lambda msg: self.callback(msg, "/delib_path"), 10)
 
         self.halt_vel = None
         self.teleop_vel = None
-        self.obj_vel = None
         self.path_vel = None
         
         self.teleop_timer = 0
@@ -42,15 +40,11 @@ class Controller(Node):
             if self.teleop_timer == 0:
                 self.teleop_vel = None
 
-        elif self.obj_vel:
-            self.get_logger().info("Obstacle detected. Turning...", throttle_duration_sec=self.message_timer)
-            self.publisher.publish(self.obj_vel)
         elif self.path_vel:
             self.get_logger().info("Deliberating Path...", throttle_duration_sec=self.message_timer)
             self.publisher.publish(self.path_vel)
 
         self.halt_vel = None
-        self.obj_vel = None
         self.turn_vel = None
         self.path_vel = None
 
@@ -62,9 +56,6 @@ class Controller(Node):
         elif topic == "/teleop":
             self.teleop_vel = msg
             self.teleop_timer = 5
-            return
-        elif topic == "/obj_sensor":
-            self.obj_vel = msg
             return
         elif topic == "/delib_path":
             self.path_vel = msg
