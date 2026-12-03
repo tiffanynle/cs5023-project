@@ -4,14 +4,17 @@ import time
 
 import cv_bridge
 import rclpy
+import tf2_geometry_msgs
 import torch
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PointStamped
+from message_filters import ApproximateTimeSynchronizer, Subscriber
 from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.time import Time
 from sensor_msgs.msg import Image, LaserScan
-from tf2_ros import Buffer, TransformListener
+from tf2_ros import Buffer, TransformException, TransformListener
 from ultralytics import YOLO
 
 # Prevent PyTorch MKL from using all CPU cores and causing crashes
@@ -52,28 +55,36 @@ class UltralyticsNode(Node):
             Image, "/ultralytics/detection/image", 5
         )
 
-        self.img_sub = self.create_subscription(
+        self.img_sub = Subscriber(
+            self,
             Image,
             "/oakd/rgb/preview/image_raw",
-            self.img_callback,
-            qos_profile_sensor_data,
+            qos_profile=qos_profile_sensor_data,
         )
-        self.scan_sub = self.create_subscription(
-            LaserScan, "/scan", self.scan_callback, 10
+        self.scan_sub = Subscriber(
+            self,
+            LaserScan,
+            "/scan",
+            qos_profile=qos_profile_sensor_data,
         )
 
+        # try to sync things together because there are timing issues
+        # when doing the tf transforms...
+        self.sync = ApproximateTimeSynchronizer(
+            [self.img_sub, self.scan_sub], queue_size=10, slop=0.1
+        )
+        self.sync.registerCallback(self.img_callback)
         self.tf_buffer = Buffer()
-        self.tf_listener = TransformListener(self.tf_buffer, self)
+        self.tf_listener = TransformListener(self.tf_buffer, self, spin_thread=True)
 
         # TODO: memory of some sort
         # store tgts that were detected and their timestamp or whatever
         self.memory = {}
-        self.current_scan = None
 
     # TODO: revise this so that it only captures and outputs landmarks?
     # alternatively we may also do this in here...
     # (store memory of already located objects)
-    def img_callback(self, message):
+    def img_callback(self, image_msg, scan_msg):
         # Only run model after enough time (inference timout)
         now = time.monotonic()
         if now - self.last_infer_time < self.infer_period:
@@ -81,7 +92,7 @@ class UltralyticsNode(Node):
         self.last_infer_time = now
 
         # scan image
-        image = self.bridge.imgmsg_to_cv2(message, desired_encoding="bgr8")
+        image = self.bridge.imgmsg_to_cv2(image_msg, desired_encoding="bgr8")
         # https://docs.ultralytics.com/modes/predict#working-with-results
         results = self.model(image, verbose=False)
         result = results[0]
@@ -112,22 +123,16 @@ class UltralyticsNode(Node):
             detected_target = detected_targets[0]
             self.get_logger().info(f"Detected target: {detected_target}")
             # TODO: get current position of the robot and map the detected object to the lidar scan
-            map_point = self.get_obj_position()
+            map_point = self.get_lidar_point(scan_msg)
             if map_point is not None:
+                self.wait_for_map_transform(map_point, detected_target.get("name"))
                 self.get_logger().info(
-                    f"Mapped detected object to map point: {map_point.point}"
+                    f"Mapped target {detected_target.get('name')} to map point: {map_point.point.x}, {map_point.point.y}, {map_point.point.z}"
                 )
-                self.memory[detected_target.get("name")] = {
-                    "position": map_point.point,
-                    "timestamp": self.get_clock().now().to_msg(),
-                }
 
-    # TODO: store current scan?
-    def scan_callback(self, msg):
-        self.current_scan = msg
+        print(f"Memory: {self.memory}")
 
-    def get_obj_position(self):
-        scan = self.current_scan
+    def get_obj_position(self, scan):
         if scan is None:
             return None
 
@@ -164,16 +169,73 @@ class UltralyticsNode(Node):
             else right_closest
         )
 
-        return self.get_lidar_point_in_map(*closest)
+        return self.get_lidar_point_in_map(scan, *closest)
 
-    def get_lidar_point_in_map(self, distance, angle):
+    def get_lidar_point_in_map(self, scan, distance, angle):
         point = PointStamped()
-        point.header = self.current_scan.header
+        point.header = scan.header
         point.point.x = distance * math.cos(angle)
         point.point.y = distance * math.sin(angle)
         point.point.z = 0.0
 
-        return self.tf_buffer.transform(point, "map", timeout=Duration(seconds=0.1))
+        try:
+            return self.tf_buffer.transform(point, "map", timeout=Duration(seconds=1.0))
+        except Exception as e:
+            self.get_logger().error(f"Failed to transform point to map frame: {e}")
+            return None
+
+    def get_lidar_point(self, scan):
+        cone = math.radians(CONE_RANGE_DEG)
+        candidates = []
+
+        for i, distance in enumerate(scan.ranges):
+            angle = scan.angle_min + i * scan.angle_increment
+            angle = math.atan2(math.sin(angle), math.cos(angle))
+
+            if not (-cone <= angle <= cone):
+                continue
+            if not math.isfinite(distance) or not (
+                scan.range_min <= distance <= scan.range_max
+            ):
+                continue
+
+            candidates.append((distance, angle))
+
+        if not candidates:
+            return None
+
+        distance, angle = min(candidates, key=lambda item: item[0])
+
+        point = PointStamped()
+        point.header = scan.header
+        point.point.x = distance * math.cos(angle)
+        point.point.y = distance * math.sin(angle)
+        point.point.z = 0.0
+        return point
+
+
+    def wait_for_map_transform(self, point, object_name):
+        stamp = Time.from_msg(point.header.stamp)
+        future = self.tf_buffer.wait_for_transform_async(
+            "map", point.header.frame_id, stamp
+        )
+        future.add_done_callback(
+            lambda completed: self.finish_map_transform(completed, point, object_name)
+        )
+
+
+    def finish_map_transform(self, future, point, object_name):
+        try:
+            future.result()
+            map_point = self.tf_buffer.transform(point, "map")
+        except TransformException as exc:
+            self.get_logger().warning(f"Could not transform point: {exc}")
+            return
+
+        self.memory[object_name] = {
+            "point": map_point,
+            "timestamp": self.get_clock().now().to_msg(),
+        }
 
 
 # TODO
