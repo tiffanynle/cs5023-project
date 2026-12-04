@@ -23,17 +23,22 @@ torch.set_num_threads(2)
 
 # viewing angle of the LiDAR scan to consider for object detection
 CONE_RANGE_DEG = 30
+CAMERA_HFOV_DEG = 69.0
+TARGET_RAY_HALF_WIDTH_DEG = 3.0
+CAMERA_TO_LIDAR_YAW_OFFSET_RAD = 0.0
 
 # TODO: store objects seen in memory
 TARGET_OBJECTS = {
-    "person": 0,
-    # "bottle": 39,
+    # "person": 0,
+    "bottle": 39,
     # "cup": 41,
     # "fork": 42,
     # "knife": 43,
     # "spoon": 44,
     # "bowl": 45,
-    # "banana": 46,
+    "banana": 46,
+    "backpack": 24,
+    "scissors": 76,
     # "apple": 47,
     # "laptop": 64,
 }
@@ -131,7 +136,7 @@ class UltralyticsNode(Node):
             if detected_target["name"] not in self.memory:
                 self.get_logger().info(f"Detected target: {detected_target}")
                 # TODO: get current position of the robot and map the detected object to the lidar scan
-                map_point = self.get_lidar_point(scan_msg)
+                map_point = self.get_lidar_point(scan_msg, detected_target, image_msg.width)
 
                 if map_point is not None:
                     self.get_logger().info(f"Map point: {map_point.header.frame_id}")
@@ -142,39 +147,78 @@ class UltralyticsNode(Node):
 
         self.publish_landmarks()
 
-    def get_lidar_point(self, scan):
-        cone = math.radians(CONE_RANGE_DEG)
-        candidates = []
-
-        for i, distance in enumerate(scan.ranges):
-            angle = scan.angle_min + i * scan.angle_increment
-            angle = math.atan2(math.sin(angle), math.cos(angle))
-
-            if not (-cone <= angle <= cone):
-                continue
-            if not math.isfinite(distance) or not (
-                scan.range_min <= distance <= scan.range_max
-            ):
-                continue
-
-            candidates.append((distance, angle))
-
-        if not candidates:
+    def get_lidar_point(self, scan, detected_target, image_width):
+        box = detected_target.get("box")
+        if box is None:
+            self.get_logger().warning(
+                "Detected target has no bounding-box data"
+            )
             return None
 
-        distance, angle = min(candidates, key=lambda item: item[0])
+        x1 = box.get("x1")
+        x2 = box.get("x2")
+        if x1 is None or x2 is None:
+            self.get_logger().warning(
+                f"Bounding box missing x1/x2: {box}"
+            )
+            return None
+
+        box_center_x = (float(x1) + float(x2)) / 2.0
+        normalized_x = (box_center_x / float(image_width)) - 0.5
+        camera_angle = normalized_x * math.radians(CAMERA_HFOV_DEG)
+        target_angle = (
+            camera_angle
+            + CAMERA_TO_LIDAR_YAW_OFFSET_RAD
+        )
+        target_angle = math.atan2(
+            math.sin(target_angle),
+            math.cos(target_angle),
+        )
+
+        ray_candidates = []
+        ray_half_width = math.radians(TARGET_RAY_HALF_WIDTH_DEG)
+
+        for i, distance in enumerate(scan.ranges):
+            lidar_angle = scan.angle_min + i * scan.angle_increment
+            lidar_angle = math.atan2(
+                math.sin(lidar_angle),
+                math.cos(lidar_angle),
+            )
+
+            if not math.isfinite(distance):
+                continue
+            if not (scan.range_min <= distance <= scan.range_max):
+                continue
+
+            angle_difference = math.atan2(
+                math.sin(lidar_angle - target_angle),
+                math.cos(lidar_angle - target_angle),
+            )
+
+            if abs(angle_difference) <= ray_half_width:
+                ray_candidates.append((distance, lidar_angle))
+
+        if not ray_candidates:
+            self.get_logger().warning(
+                f"No LiDAR ray found near target bearing "
+                f"{math.degrees(target_angle):.1f} deg"
+            )
+            return None
+
+        # A median is less sensitive to an isolated noisy scan reading.
+        ray_candidates.sort(key=lambda item: item[0])
+        distance, _ = ray_candidates[len(ray_candidates) // 2]
 
         point = PointStamped()
         point.header = scan.header
-        point.point.x = distance * math.cos(angle)
-        point.point.y = distance * math.sin(angle)
+        point.point.x = distance * math.cos(target_angle)
+        point.point.y = distance * math.sin(target_angle)
         point.point.z = 0.0
         return point
 
     def finish_map_transform(self, point, object_name):
         try:
-            point.header.stamp.sec = 0
-            point.header.stamp.nanosec = 0
+            point.header.stamp = rclpy.time.Time(seconds=0).to_msg()
             map_point = self.tf_buffer.transform(
                 point,
                 "map",
