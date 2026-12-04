@@ -29,16 +29,16 @@ CAMERA_TO_LIDAR_YAW_OFFSET_RAD = 0.0
 
 # TODO: store objects seen in memory
 TARGET_OBJECTS = {
-    # "person": 0,
-    "bottle": 39,
+    "person": 0,
+    # "bottle": 39,
     # "cup": 41,
     # "fork": 42,
     # "knife": 43,
     # "spoon": 44,
     # "bowl": 45,
-    "banana": 46,
+    # "banana": 46,
     "backpack": 24,
-    "scissors": 76,
+    # "scissors": 76,
     # "apple": 47,
     # "laptop": 64,
 }
@@ -108,7 +108,7 @@ class UltralyticsNode(Node):
         results = self.model(image, verbose=False)
         result = results[0]
         self.get_logger().info(
-            f"Detections: {result.verbose()}", throttle_duration_sec=5.0
+            f"Detections: {result.verbose()}", throttle_duration_sec=1.0
         )
 
         # output results
@@ -127,6 +127,8 @@ class UltralyticsNode(Node):
         detected_targets = [
             o for o in result.summary() if o.get("name") in TARGET_OBJECTS
         ]
+        self.get_logger().info(f"result summary: {result.summary()}")
+        self.get_logger().info(f"Detected targets: {detected_targets}")
 
         # TODO: timestamps? of current_scan vs this image message may be off
         # NOTE: we only handle one object at a time for now
