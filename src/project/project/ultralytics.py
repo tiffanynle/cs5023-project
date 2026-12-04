@@ -100,9 +100,7 @@ class UltralyticsNode(Node):
         self.landmark_pub = self.create_publisher(MarkerArray, "/landmarks", 10)
         self.marker_ids = {}
 
-    # TODO: revise this so that it only captures and outputs landmarks?
-    # alternatively we may also do this in here...
-    # (store memory of already located objects)
+    # determine detections and do target-to-lidar mapping
     def img_callback(self, image_msg, scan_msg, camera_info_msg):
         # Only run model after enough time (inference timout)
         now = time.monotonic()
@@ -125,17 +123,13 @@ class UltralyticsNode(Node):
             self.bridge.cv2_to_imgmsg(annotated, encoding="bgr8")
         )
 
-        # TODO: handling here
-        # detect object in frame
-        # -> somehow use lidar scan to map to detected object in frame
-        # (projection?)
-        # then we can get position of object wrt to the robot or something
-        # update memory
-        # update position somehow and add that to rviz map
+        # filter objects if they are target
+        # also, if the confidence is too low, ignore it
         detected_targets = [
-            o for o in result.summary() if o.get("name") in TARGET_OBJECTS
+            o
+            for o in result.summary()
+            if o.get("name") in TARGET_OBJECTS and o.get("confidence", 0.0) > 0.5
         ]
-        self.get_logger().info(f"result summary: {result.summary()}")
         self.get_logger().info(f"Detected targets: {detected_targets}")
 
         # TODO: timestamps? of current_scan vs this image message may be off
