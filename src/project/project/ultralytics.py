@@ -4,6 +4,7 @@ import time
 
 import cv_bridge
 import rclpy
+import tf2_geometry_msgs
 import torch
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PointStamped
@@ -129,63 +130,13 @@ class UltralyticsNode(Node):
             self.get_logger().info(f"Detected target: {detected_target}")
             # TODO: get current position of the robot and map the detected object to the lidar scan
             map_point = self.get_lidar_point(scan_msg)
+
             if map_point is not None:
-                self.wait_for_map_transform(map_point, detected_target.get("name"))
+                self.get_logger().info(f"Map point: {map_point.header.frame_id}")
                 self.get_logger().info(
-                    f"Mapped target {detected_target.get('name')} to map point: {map_point.point.x}, {map_point.point.y}, {map_point.point.z}"
+                    f"Map point: {map_point.point.x}, {map_point.point.y}, {map_point.point.z}"
                 )
-
-    def get_obj_position(self, scan):
-        if scan is None:
-            return None
-
-        cone = math.radians(CONE_RANGE_DEG)
-        left_points = []
-        right_points = []
-
-        for i, distance in enumerate(scan.ranges):
-            angle = scan.angle_min + i * scan.angle_increment
-            # normalizing?
-            angle = math.atan2(math.sin(angle), math.cos(angle))
-
-            if not (-cone <= angle <= cone):
-                continue
-            if not math.isfinite(distance) or not (
-                scan.range_min <= distance <= scan.range_max
-            ):
-                continue
-
-            point = (distance, angle)
-            if angle < 0:
-                left_points.append(point)
-            else:
-                right_points.append(point)
-
-        # (distance, angle) pairs for the closest points on the left and right sides of the LiDAR scan
-        left_closest = min(left_points, default=None, key=lambda p: p[0])
-        right_closest = min(right_points, default=None, key=lambda p: p[0])
-
-        closest = (
-            left_closest
-            if left_closest
-            and (not right_closest or left_closest[0] < right_closest[0])
-            else right_closest
-        )
-
-        return self.get_lidar_point_in_map(scan, *closest)
-
-    def get_lidar_point_in_map(self, scan, distance, angle):
-        point = PointStamped()
-        point.header = scan.header
-        point.point.x = distance * math.cos(angle)
-        point.point.y = distance * math.sin(angle)
-        point.point.z = 0.0
-
-        try:
-            return self.tf_buffer.transform(point, "map", timeout=Duration(seconds=1.0))
-        except Exception as e:
-            self.get_logger().error(f"Failed to transform point to map frame: {e}")
-            return None
+                self.finish_map_transform(map_point, detected_target["name"])
 
     def get_lidar_point(self, scan):
         cone = math.radians(CONE_RANGE_DEG)
@@ -216,28 +167,33 @@ class UltralyticsNode(Node):
         point.point.z = 0.0
         return point
 
-    def wait_for_map_transform(self, point, object_name):
-        stamp = Time.from_msg(point.header.stamp)
-        future = self.tf_buffer.wait_for_transform_async(
-            "map", point.header.frame_id, stamp
-        )
-        future.add_done_callback(
-            lambda completed: self.finish_map_transform(completed, point, object_name)
-        )
-
-    def finish_map_transform(self, future, point, object_name):
+    def finish_map_transform(self, point, object_name):
         try:
-            future.result()
-            map_point = self.tf_buffer.transform(point, "map")
+            point.header.stamp.sec = 0
+            point.header.stamp.nanosec = 0
+            map_point = self.tf_buffer.transform(
+                point,
+                "map",
+                timeout=Duration(seconds=1.0),
+            )
         except TransformException as exc:
-            self.get_logger().warning(f"Could not transform point: {exc}")
+            self.get_logger().warning(f"Could not transform landmark: {exc}")
             return
+
+        self.get_logger().info(f"Map point: {map_point.header.frame_id}")
+        self.get_logger().info(
+            f"Map point: {map_point.point.x}, {map_point.point.y}, {map_point.point.z}"
+        )
 
         self.memory[object_name] = {
             "point": map_point,
             "timestamp": self.get_clock().now().to_msg(),
         }
         self.publish_landmarks()
+
+        self.get_logger().info(
+            f"Stored {object_name} at x={map_point.point.x:.2f}, y={map_point.point.y:.2f}"
+        )
 
     def publish_landmarks(self):
         marker_array = MarkerArray()
@@ -287,20 +243,6 @@ class UltralyticsNode(Node):
             marker_array.markers.append(label)
 
         self.landmark_pub.publish(marker_array)
-
-
-# TODO
-# -> LiDAR/camera fusion?
-# (may want to just do everything in one node)
-# raycast -> get object detection -> somehow map this with the camera image maybe (???)
-# (maybe can do an overlay)
-# check if the overlay overlaps w the target object blah?
-
-# simplifying assumptions (from talk)
-# if multiple objects in a single frame -> just ignore it
-# (alternatively we may just want to handle one at a time? lol)
-# (but matching is hard)
-# map closest raycast reading to the detected object
 
 
 def main(args=None):
