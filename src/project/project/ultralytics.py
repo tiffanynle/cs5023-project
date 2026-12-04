@@ -265,7 +265,7 @@ class UltralyticsNode(Node):
             if (
                 not math.isfinite(distance)
                 or not scan.range_min <= distance <= scan.range_max
-                or distance > MAX_LANDMARK_RANGE
+                # or distance > MAX_LANDMARK_RANGE
             ):
                 continue
 
