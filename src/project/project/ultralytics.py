@@ -4,7 +4,6 @@ import time
 
 import cv_bridge
 import rclpy
-import tf2_geometry_msgs
 import torch
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PointStamped
@@ -16,6 +15,7 @@ from rclpy.time import Time
 from sensor_msgs.msg import Image, LaserScan
 from tf2_ros import Buffer, TransformException, TransformListener
 from ultralytics import YOLO
+from visualization_msgs.msg import Marker, MarkerArray
 
 # Prevent PyTorch MKL from using all CPU cores and causing crashes
 torch.set_num_threads(2)
@@ -68,8 +68,9 @@ class UltralyticsNode(Node):
             qos_profile=qos_profile_sensor_data,
         )
 
-        # try to sync things together because there are timing issues
-        # when doing the tf transforms...
+        # NOTE: ran into several timing and synchronization issues
+        # when converting to get the landmark positions in the map frame
+        # so we use the below to synchronize the image and scan messages
         self.sync = ApproximateTimeSynchronizer(
             [self.img_sub, self.scan_sub], queue_size=10, slop=0.1
         )
@@ -77,9 +78,13 @@ class UltralyticsNode(Node):
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self, spin_thread=True)
 
-        # TODO: memory of some sort
-        # store tgts that were detected and their timestamp or whatever
+        # store the detected objects in memory
+        # and their timestamp/position in the map frame
         self.memory = {}
+
+        # landmark-related publishers
+        self.landmark_pub = self.create_publisher(MarkerArray, "/landmarks", 10)
+        self.marker_ids = {}
 
     # TODO: revise this so that it only captures and outputs landmarks?
     # alternatively we may also do this in here...
@@ -129,8 +134,6 @@ class UltralyticsNode(Node):
                 self.get_logger().info(
                     f"Mapped target {detected_target.get('name')} to map point: {map_point.point.x}, {map_point.point.y}, {map_point.point.z}"
                 )
-
-        print(f"Memory: {self.memory}")
 
     def get_obj_position(self, scan):
         if scan is None:
@@ -213,7 +216,6 @@ class UltralyticsNode(Node):
         point.point.z = 0.0
         return point
 
-
     def wait_for_map_transform(self, point, object_name):
         stamp = Time.from_msg(point.header.stamp)
         future = self.tf_buffer.wait_for_transform_async(
@@ -222,7 +224,6 @@ class UltralyticsNode(Node):
         future.add_done_callback(
             lambda completed: self.finish_map_transform(completed, point, object_name)
         )
-
 
     def finish_map_transform(self, future, point, object_name):
         try:
@@ -236,6 +237,56 @@ class UltralyticsNode(Node):
             "point": map_point,
             "timestamp": self.get_clock().now().to_msg(),
         }
+        self.publish_landmarks()
+
+    def publish_landmarks(self):
+        marker_array = MarkerArray()
+        stamp = self.get_clock().now().to_msg()
+
+        for object_name, entry in self.memory.items():
+            marker_id = self.marker_ids.setdefault(object_name, len(self.marker_ids))
+            point = entry["point"]
+
+            sphere = Marker()
+            sphere.header.frame_id = "map"
+            sphere.header.stamp = stamp
+            sphere.ns = "landmarks"
+            sphere.id = marker_id * 2
+            sphere.type = Marker.SPHERE
+            sphere.action = Marker.ADD
+            sphere.pose.position.x = point.point.x
+            sphere.pose.position.y = point.point.y
+            sphere.pose.position.z = point.point.z
+            sphere.pose.orientation.w = 1.0
+            sphere.scale.x = 0.18
+            sphere.scale.y = 0.18
+            sphere.scale.z = 0.18
+            sphere.color.r = 0.1
+            sphere.color.g = 0.9
+            sphere.color.b = 0.2
+            sphere.color.a = 1.0
+            marker_array.markers.append(sphere)
+
+            label = Marker()
+            label.header.frame_id = "map"
+            label.header.stamp = stamp
+            label.ns = "landmark_labels"
+            label.id = marker_id * 2 + 1
+            label.type = Marker.TEXT_VIEW_FACING
+            label.action = Marker.ADD
+            label.pose.position.x = point.point.x
+            label.pose.position.y = point.point.y
+            label.pose.position.z = point.point.z + 0.3
+            label.pose.orientation.w = 1.0
+            label.scale.z = 0.2
+            label.color.r = 1.0
+            label.color.g = 1.0
+            label.color.b = 1.0
+            label.color.a = 1.0
+            label.text = f"Landmark: {object_name}"
+            marker_array.markers.append(label)
+
+        self.landmark_pub.publish(marker_array)
 
 
 # TODO

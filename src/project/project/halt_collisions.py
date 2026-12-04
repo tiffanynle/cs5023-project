@@ -53,7 +53,7 @@ class HaltCollisionNode(Node):
             # setup cmd based on TwistStamped interface
 
             msg.twist.linear.x = 0.0
-            msg.twist.angular.z = self.angular_vel # Turn aggressively
+            msg.twist.angular.z = self.angular_vel # Turn aggressively TODO FIX
             self.cmd_pub.publish(msg)
             self.timeout -= 1
 
