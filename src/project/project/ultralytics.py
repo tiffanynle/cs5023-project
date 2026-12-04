@@ -23,6 +23,9 @@ from visualization_msgs.msg import Marker, MarkerArray
 # Prevent PyTorch MKL from using all CPU cores and causing crashes
 torch.set_num_threads(2)
 
+# restrict the distance in which a robot can make predictions about the location of a landmark
+MAX_LANDMARK_RANGE = 1.0 # meters
+
 # TODO: store objects seen in memory
 TARGET_OBJECTS = {
     "person": 0,
@@ -262,6 +265,7 @@ class UltralyticsNode(Node):
             if (
                 not math.isfinite(distance)
                 or not scan.range_min <= distance <= scan.range_max
+                or distance > MAX_LANDMARK_RANGE
             ):
                 continue
 
