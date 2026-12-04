@@ -23,15 +23,12 @@ from visualization_msgs.msg import Marker, MarkerArray
 # Prevent PyTorch MKL from using all CPU cores and causing crashes
 torch.set_num_threads(2)
 
-# viewing angle of the LiDAR scan to consider for object detection
-CONE_RANGE_DEG = 30
-CAMERA_HFOV_DEG = 69.0
-TARGET_RAY_HALF_WIDTH_DEG = 3.0
-CAMERA_TO_LIDAR_YAW_OFFSET_RAD = 0.0
-
 # TODO: store objects seen in memory
 TARGET_OBJECTS = {
     "person": 0,
+    "backpack": 24,
+    "scissors": 76,
+    "chair": 56,
     # "bottle": 39,
     # "cup": 41,
     # "fork": 42,
@@ -39,8 +36,6 @@ TARGET_OBJECTS = {
     # "spoon": 44,
     # "bowl": 45,
     # "banana": 46,
-    "backpack": 24,
-    "scissors": 76,
     # "apple": 47,
     # "laptop": 64,
 }
