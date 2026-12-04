@@ -24,6 +24,8 @@ class HaltCollisionNode(Node):
         
         # State var for detecting collisions
         self.timeout = 0
+
+        self.angular_vel = 0.5
         
         self.get_logger().info("Halt Collisions Node has been started.")
 
