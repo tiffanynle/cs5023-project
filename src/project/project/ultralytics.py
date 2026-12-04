@@ -127,16 +127,20 @@ class UltralyticsNode(Node):
         # NOTE: we only handle one object at a time for now
         if len(detected_targets) == 1:
             detected_target = detected_targets[0]
-            self.get_logger().info(f"Detected target: {detected_target}")
-            # TODO: get current position of the robot and map the detected object to the lidar scan
-            map_point = self.get_lidar_point(scan_msg)
 
-            if map_point is not None:
-                self.get_logger().info(f"Map point: {map_point.header.frame_id}")
-                self.get_logger().info(
-                    f"Map point: {map_point.point.x}, {map_point.point.y}, {map_point.point.z}"
-                )
-                self.finish_map_transform(map_point, detected_target["name"])
+            if detected_target["name"] not in self.memory:
+                self.get_logger().info(f"Detected target: {detected_target}")
+                # TODO: get current position of the robot and map the detected object to the lidar scan
+                map_point = self.get_lidar_point(scan_msg)
+
+                if map_point is not None:
+                    self.get_logger().info(f"Map point: {map_point.header.frame_id}")
+                    self.get_logger().info(
+                        f"Map point: {map_point.point.x}, {map_point.point.y}, {map_point.point.z}"
+                    )
+                    self.finish_map_transform(map_point, detected_target["name"])
+
+        self.publish_landmarks()
 
     def get_lidar_point(self, scan):
         cone = math.radians(CONE_RANGE_DEG)
@@ -189,7 +193,6 @@ class UltralyticsNode(Node):
             "point": map_point,
             "timestamp": self.get_clock().now().to_msg(),
         }
-        self.publish_landmarks()
 
         self.get_logger().info(
             f"Stored {object_name} at x={map_point.point.x:.2f}, y={map_point.point.y:.2f}"
@@ -217,9 +220,9 @@ class UltralyticsNode(Node):
             sphere.scale.x = 0.18
             sphere.scale.y = 0.18
             sphere.scale.z = 0.18
-            sphere.color.r = 0.1
-            sphere.color.g = 0.9
-            sphere.color.b = 0.2
+            sphere.color.r = 1.0
+            sphere.color.g = 0.0
+            sphere.color.b = 0.0
             sphere.color.a = 1.0
             marker_array.markers.append(sphere)
 
@@ -236,8 +239,8 @@ class UltralyticsNode(Node):
             label.pose.orientation.w = 1.0
             label.scale.z = 0.2
             label.color.r = 1.0
-            label.color.g = 1.0
-            label.color.b = 1.0
+            label.color.g = 0.0
+            label.color.b = 0.0
             label.color.a = 1.0
             label.text = f"Landmark: {object_name}"
             marker_array.markers.append(label)
