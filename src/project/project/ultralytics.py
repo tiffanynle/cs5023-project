@@ -2,7 +2,9 @@ import math
 import os
 import time
 
+import cv2 as cv
 import cv_bridge
+import numpy as np
 import rclpy
 import tf2_geometry_msgs
 import torch
@@ -13,7 +15,7 @@ from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
-from sensor_msgs.msg import Image, LaserScan
+from sensor_msgs.msg import CameraInfo, Image, LaserScan
 from tf2_ros import Buffer, TransformException, TransformListener
 from ultralytics import YOLO
 from visualization_msgs.msg import Marker, MarkerArray
@@ -38,7 +40,7 @@ TARGET_OBJECTS = {
     # "bowl": 45,
     # "banana": 46,
     "backpack": 24,
-    # "scissors": 76,
+    "scissors": 76,
     # "apple": 47,
     # "laptop": 64,
 }
@@ -73,12 +75,18 @@ class UltralyticsNode(Node):
             "/scan",
             qos_profile=qos_profile_sensor_data,
         )
+        self.camera_info_sub = Subscriber(
+            self,
+            CameraInfo,
+            "/oakd/rgb/preview/camera_info",
+            qos_profile=qos_profile_sensor_data,
+        )
 
         # NOTE: ran into several timing and synchronization issues
         # when converting to get the landmark positions in the map frame
         # so we use the below to synchronize the image and scan messages
         self.sync = ApproximateTimeSynchronizer(
-            [self.img_sub, self.scan_sub], queue_size=10, slop=0.1
+            [self.img_sub, self.scan_sub, self.camera_info_sub], queue_size=10, slop=0.1
         )
         self.sync.registerCallback(self.img_callback)
         self.tf_buffer = Buffer()
@@ -95,7 +103,7 @@ class UltralyticsNode(Node):
     # TODO: revise this so that it only captures and outputs landmarks?
     # alternatively we may also do this in here...
     # (store memory of already located objects)
-    def img_callback(self, image_msg, scan_msg):
+    def img_callback(self, image_msg, scan_msg, camera_info_msg):
         # Only run model after enough time (inference timout)
         now = time.monotonic()
         if now - self.last_infer_time < self.infer_period:
@@ -138,7 +146,13 @@ class UltralyticsNode(Node):
             if detected_target["name"] not in self.memory:
                 self.get_logger().info(f"Detected target: {detected_target}")
                 # TODO: get current position of the robot and map the detected object to the lidar scan
-                map_point = self.get_lidar_point(scan_msg, detected_target, image_msg.width)
+                map_point = self.get_lidar_point(
+                    scan_msg,
+                    detected_target,
+                    image_msg.width,
+                    image_msg.height,
+                    camera_info_msg,
+                )
 
                 if map_point is not None:
                     self.get_logger().info(f"Map point: {map_point.header.frame_id}")
@@ -148,75 +162,6 @@ class UltralyticsNode(Node):
                     self.finish_map_transform(map_point, detected_target["name"])
 
         self.publish_landmarks()
-
-    def get_lidar_point(self, scan, detected_target, image_width):
-        box = detected_target.get("box")
-        if box is None:
-            self.get_logger().warning(
-                "Detected target has no bounding-box data"
-            )
-            return None
-
-        x1 = box.get("x1")
-        x2 = box.get("x2")
-        if x1 is None or x2 is None:
-            self.get_logger().warning(
-                f"Bounding box missing x1/x2: {box}"
-            )
-            return None
-
-        box_center_x = (float(x1) + float(x2)) / 2.0
-        normalized_x = (box_center_x / float(image_width)) - 0.5
-        camera_angle = normalized_x * math.radians(CAMERA_HFOV_DEG)
-        target_angle = (
-            camera_angle
-            + CAMERA_TO_LIDAR_YAW_OFFSET_RAD
-        )
-        target_angle = math.atan2(
-            math.sin(target_angle),
-            math.cos(target_angle),
-        )
-
-        ray_candidates = []
-        ray_half_width = math.radians(TARGET_RAY_HALF_WIDTH_DEG)
-
-        for i, distance in enumerate(scan.ranges):
-            lidar_angle = scan.angle_min + i * scan.angle_increment
-            lidar_angle = math.atan2(
-                math.sin(lidar_angle),
-                math.cos(lidar_angle),
-            )
-
-            if not math.isfinite(distance):
-                continue
-            if not (scan.range_min <= distance <= scan.range_max):
-                continue
-
-            angle_difference = math.atan2(
-                math.sin(lidar_angle - target_angle),
-                math.cos(lidar_angle - target_angle),
-            )
-
-            if abs(angle_difference) <= ray_half_width:
-                ray_candidates.append((distance, lidar_angle))
-
-        if not ray_candidates:
-            self.get_logger().warning(
-                f"No LiDAR ray found near target bearing "
-                f"{math.degrees(target_angle):.1f} deg"
-            )
-            return None
-
-        # A median is less sensitive to an isolated noisy scan reading.
-        ray_candidates.sort(key=lambda item: item[0])
-        distance, _ = ray_candidates[len(ray_candidates) // 2]
-
-        point = PointStamped()
-        point.header = scan.header
-        point.point.x = distance * math.cos(target_angle)
-        point.point.y = distance * math.sin(target_angle)
-        point.point.z = 0.0
-        return point
 
     def finish_map_transform(self, point, object_name):
         try:
@@ -292,6 +237,111 @@ class UltralyticsNode(Node):
             marker_array.markers.append(label)
 
         self.landmark_pub.publish(marker_array)
+
+    def get_lidar_point(self, scan, detected_target, image_width, image_height, info):
+        if (info.width, info.height) != (image_width, image_height):
+            self.get_logger().warning(
+                "CameraInfo dimensions do not match preview image"
+            )
+            return None
+
+        k = np.asarray(info.k, dtype=np.float64).reshape(3, 3)
+        if k[0, 0] <= 0 or k[1, 1] <= 0:
+            self.get_logger().warning("CameraInfo has invalid intrinsics")
+            return None
+
+        box = detected_target.get("box") or {}
+        try:
+            x1, y1, x2, y2 = (float(box[key]) for key in ("x1", "y1", "x2", "y2"))
+        except (KeyError, TypeError, ValueError):
+            self.get_logger().warning(f"Invalid detection box: {box}")
+            return None
+
+        try:
+            lidar_to_camera = self.tf_buffer.lookup_transform(
+                info.header.frame_id,
+                scan.header.frame_id,
+                Time.from_msg(scan.header.stamp),
+                timeout=Duration(seconds=1.0),
+            )
+        except TransformException as exc:
+            self.get_logger().warning(f"Could not get LiDAR-to-camera transform: {exc}")
+            return None
+
+        camera_points = []
+        for index, distance in enumerate(scan.ranges):
+            if (
+                not math.isfinite(distance)
+                or not scan.range_min <= distance <= scan.range_max
+            ):
+                continue
+
+            angle = scan.angle_min + index * scan.angle_increment
+            point = PointStamped()
+            point.header = scan.header
+            point.point.x = distance * math.cos(angle)
+            point.point.y = distance * math.sin(angle)
+            point.point.z = 0.0
+
+            transformed = tf2_geometry_msgs.do_transform_point(point, lidar_to_camera)
+            xyz = transformed.point
+            if xyz.z > 0:
+                camera_points.append((xyz.x, xyz.y, xyz.z))
+
+        if not camera_points:
+            return None
+
+        points = np.asarray(camera_points, dtype=np.float64)
+        distortion = np.asarray(info.d, dtype=np.float64)
+        if info.distortion_model == "equidistant":
+            pixels, _ = cv.fisheye.projectPoints(
+                points.reshape(-1, 1, 3),
+                np.zeros((3, 1)),
+                np.zeros((3, 1)),
+                k,
+                distortion.reshape(4, 1),
+            )
+        elif info.distortion_model in ("plumb_bob", "rational_polynomial"):
+            if distortion.size == 0:
+                distortion = np.zeros(5)
+            pixels, _ = cv.projectPoints(
+                points.reshape(-1, 1, 3),
+                np.zeros((3, 1)),
+                np.zeros((3, 1)),
+                k,
+                distortion,
+            )
+        else:
+            self.get_logger().warning(
+                f"Unsupported camera distortion model: {info.distortion_model}"
+            )
+            return None
+
+        pixels = pixels.reshape(-1, 2)
+        inside = (
+            (pixels[:, 0] >= x1)
+            & (pixels[:, 0] <= x2)
+            & (pixels[:, 1] >= y1)
+            & (pixels[:, 1] <= y2)
+        )
+        matches = points[inside]
+        if len(matches) == 0:
+            self.get_logger().warning("No LiDAR returns project inside detection box")
+            return None
+
+        # Split large depth gaps, then use the densest cluster; tune the gap for the sensor.
+        ordered = matches[np.argsort(matches[:, 2])]
+        clusters = np.split(ordered, np.flatnonzero(np.diff(ordered[:, 2]) > 0.25) + 1)
+        cluster = max(
+            clusters, key=lambda group: (len(group), -float(np.median(group[:, 2])))
+        )
+        xyz = np.median(cluster, axis=0)
+
+        result = PointStamped()
+        result.header.frame_id = info.header.frame_id
+        result.header.stamp = scan.header.stamp
+        result.point.x, result.point.y, result.point.z = map(float, xyz)
+        return result
 
 
 def main(args=None):
