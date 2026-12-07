@@ -25,7 +25,6 @@ class RandomTurnNode(Node):
 
         self.get_logger().info("Random turn node has started")
 
-    # TODO: review, not sure if logic is correct
     def odom_callback(self, msg):
         # extract position
         x = msg.pose.pose.position.x
@@ -43,10 +42,7 @@ class RandomTurnNode(Node):
         # NOTE: we compute yaw as it is probably the case
         # that the robot will not be moving in a straight line forward
         # (but we still need to compute *forward* movement)
-        yaw = math.atan2(
-            2.0 * (q.w * q.z + q.x * q.y),
-            1.0 - 2.0 * (q.y**2 + q.z**2)
-        )
+        yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y**2 + q.z**2))
 
         # compute actual distance ("forward displacement")
         forward_step = dx * math.cos(yaw) + dy * math.sin(yaw)
@@ -61,7 +57,6 @@ class RandomTurnNode(Node):
             self.distance = 0.0
             self.prev_pose = None
 
-    # TODO: we may want to wait for this to finish executing...?
     def rotate_callback(self):
         max_turn_angle = 15
 
@@ -69,14 +64,11 @@ class RandomTurnNode(Node):
         turn_angle = random.uniform(-max_turn_angle, max_turn_angle)
         turn_angle_rad = math.radians(turn_angle)
 
-        # TODO: revise, this is probably not a good approach
-        # may want to do something with quarternions
-
         msg = TwistStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = "base_link"
 
-        msg.twist.linear.x = 0.5 # NOTE: should this be changed?
+        msg.twist.linear.x = 0.5  # NOTE: should this be changed?
         msg.twist.angular.z = turn_angle_rad / 0.001
 
         self.publisher.publish(msg)
