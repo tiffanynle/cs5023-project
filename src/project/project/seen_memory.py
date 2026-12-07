@@ -8,7 +8,7 @@ from tf2_ros import LookupException, ConnectivityException, ExtrapolationExcepti
 
 # Camera viewing cone parameters
 CONE_RANGE_M = 1.0          # landmark detection distance (how far a landmark can be for it to be considered seen) (meters)
-CAMERA_HFOV_DEG = 69.0      # TurtleBot 4 FOV (degrees)
+CAMERA_HFOV_DEG = 50.0      # TurtleBot 4 FOV (degrees)
 RAY_ANGLE_STEP_DEG = 1.0    # Angular resolution of raycasting (degrees)
 TURTLE_RADIUS_M = 0.18      # Robot physical radius (meters)
 
