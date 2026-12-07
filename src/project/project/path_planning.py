@@ -13,6 +13,9 @@ from nav2_msgs.action import NavigateToPose
 from tf2_ros import Buffer, TransformListener
 from tf2_ros import LookupException, ConnectivityException, ExtrapolationException
 from geometry_msgs.msg import PoseStamped, TwistStamped
+import os
+from visualization_msgs.msg import Marker, MarkerArray
+
 
 # Incremental search radii in meters (None = full map)
 SEARCH_RADII_M = [1.5, 3.0, 4.5, 6.0, 7.5, 9.0, None]
@@ -35,6 +38,10 @@ class PathPlanningNode(Node):
         self.seen_sub = self.create_subscription(
             OccupancyGrid, '/seen_map', self.seen_callback, 10
         )
+        self.landmarks_sub = self.create_subscription(
+            MarkerArray, '/landmarks', self.landmarks_callback, 10
+        )
+        self.landmarks = {}  # {object_name: (x, y)} in 'map' frame
 
         # Setup Nav2 Action Client
         self.nav_client = ActionClient(self, NavigateToPose, 'navigate_to_pose')
@@ -383,7 +390,10 @@ class PathPlanningNode(Node):
                 self.get_logger().info(
                     "All reachable space across the entire map has been explored!"
                 )
+                self.publish_zero_vel()
+                self.save_map_with_landmarks()
                 self.exploration_complete = True
+            
                 return
 
             self.pending_target = target
@@ -482,6 +492,79 @@ class PathPlanningNode(Node):
             self.visited_goals.append(self.last_goal)
 
         self.is_navigating = False
+
+    def landmarks_callback(self, msg: MarkerArray):
+            """Stores detected landmarks from /landmarks (published by ultralytics.py)."""
+            for marker in msg.markers:
+                if marker.type == Marker.TEXT_VIEW_FACING and marker.ns == 'landmark_labels':
+                    name = marker.text.replace('Landmark:', '').strip()
+                    if not name:
+                        name = f'landmark_{marker.id}'
+                    self.landmarks[name] = (
+                        marker.pose.position.x,
+                        marker.pose.position.y,
+                    )
+
+    def save_map_with_landmarks(
+            self,
+            filename: str = 'explored_map_with_landmarks.png',
+            scale: int = 4,
+        ):
+            """Renders /map with detected landmarks overlaid and saves it as a PNG."""
+            if self.global_map is None or self.map_info is None:
+                self.get_logger().warn("Cannot save map: no map data received yet.")
+                return
+
+            height, width = self.global_map.shape
+            res = self.map_info.resolution
+            origin_x = self.map_info.origin.position.x
+            origin_y = self.map_info.origin.position.y
+
+            # Convert OccupancyGrid (-1 unknown, 0 free, 100 occupied) to BGR image
+            img = np.full((height, width, 3), 180, dtype=np.uint8)  # Gray = unknown
+            img[self.global_map == 0] = (255, 255, 255)              # White = free
+            img[self.global_map >= 50] = (0, 0, 0)                   # Black = occupied
+
+            # Flip vertically so row 0 is at the top (matches RViz orientation)
+            img = cv2.flip(img, 0)
+
+            # Upscale with nearest-neighbor so grid cells stay sharp and text is legible
+            img = cv2.resize(
+                img, (width * scale, height * scale), interpolation=cv2.INTER_NEAREST
+            )
+
+            # Overlay each stored landmark
+            for name, (wx, wy) in self.landmarks.items():
+                col = (wx - origin_x) / res
+                row = (height - 1) - (wy - origin_y) / res
+                px = int(round(col * scale))
+                py = int(round(row * scale))
+
+                if 0 <= px < width * scale and 0 <= py < height * scale:
+                    # Red dot with black border
+                    cv2.circle(img, (px, py), 6, (0, 0, 255), -1)
+                    cv2.circle(img, (px, py), 6, (0, 0, 0), 1)
+
+                    # Label with white outline for readability over walls/free space
+                    label_pos = (px + 8, max(15, py - 6))
+                    cv2.putText(
+                        img, name, label_pos,
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 3, cv2.LINE_AA
+                    )
+                    cv2.putText(
+                        img, name, label_pos,
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 200), 1, cv2.LINE_AA
+                    )
+                else:
+                    self.get_logger().warn(
+                        f"Landmark '{name}' at ({wx:.2f}, {wy:.2f}) is outside map bounds."
+                    )
+
+            output_path = os.path.abspath(filename)
+            cv2.imwrite(output_path, img)
+            self.get_logger().info(
+                f"Saved map with {len(self.landmarks)} landmark(s) to: {output_path}"
+            )
 
 
 def main(args=None):
