@@ -39,9 +39,11 @@ TARGET_OBJECTS = {
     # "spoon": 44,
     # "bowl": 45,
     "banana": 46,
-    "keyboard": 66,
+    # "keyboard": 66,
+    # "handbag": 26,
     # "apple": 47,
     # "laptop": 64,
+    # "stop sign": 11,
 }
 
 
@@ -98,6 +100,8 @@ class UltralyticsNode(Node):
         self.landmark_pub = self.create_publisher(MarkerArray, "/landmarks", 10)
         self.marker_ids = {}
 
+        self.get_logger().info("Ultralytics node initialized")
+
     # determine detections and do target-to-lidar mapping
     def img_callback(self, image_msg, scan_msg, camera_info_msg):
         # Only run model after enough time (inference timout)
@@ -127,7 +131,7 @@ class UltralyticsNode(Node):
             o
             for o in result.summary()
             if o.get("name") in TARGET_OBJECTS 
-            and o.get("confidence", 0.0) > 0.25
+            # and o.get("confidence", 0.0) > 0.25
         ]
         self.get_logger().info(f"Detected targets: {detected_targets}")
 
