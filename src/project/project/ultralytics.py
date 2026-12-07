@@ -24,21 +24,22 @@ from visualization_msgs.msg import Marker, MarkerArray
 torch.set_num_threads(2)
 
 # restrict the distance in which a robot can make predictions about the location of a landmark
-MAX_LANDMARK_RANGE = 1.0 # meters
+MAX_LANDMARK_RANGE = 1.0  # meters
 
 # TODO: store objects seen in memory
 TARGET_OBJECTS = {
-    "person": 0,
+    # "person": 0,
     "backpack": 24,
-    "scissors": 76,
-    "chair": 56,
+    # "scissors": 76,
+    # "chair": 56,
     # "bottle": 39,
-    # "cup": 41,
+    "cup": 41,
     # "fork": 42,
     # "knife": 43,
     # "spoon": 44,
     # "bowl": 45,
-    # "banana": 46,
+    "banana": 46,
+    "keyboard": 66,
     # "apple": 47,
     # "laptop": 64,
 }
@@ -80,9 +81,8 @@ class UltralyticsNode(Node):
             qos_profile=qos_profile_sensor_data,
         )
 
-        # NOTE: ran into several timing and synchronization issues
-        # when converting to get the landmark positions in the map frame
-        # so we use the below to synchronize the image and scan messages
+        # NOTE: ran into timing and synchronization issues when converting between frames
+        # so, sync the image, scan, and camera info msgs to so that they are close w.r.t. time
         self.sync = ApproximateTimeSynchronizer(
             [self.img_sub, self.scan_sub, self.camera_info_sub], queue_size=10, slop=0.1
         )
@@ -94,7 +94,7 @@ class UltralyticsNode(Node):
         # and their timestamp/position in the map frame
         self.memory = {}
 
-        # landmark-related publishers
+        # publish the detected landmarks as markers in RViz
         self.landmark_pub = self.create_publisher(MarkerArray, "/landmarks", 10)
         self.marker_ids = {}
 
@@ -126,18 +126,19 @@ class UltralyticsNode(Node):
         detected_targets = [
             o
             for o in result.summary()
-            if o.get("name") in TARGET_OBJECTS and o.get("confidence", 0.0) > 0.5
+            if o.get("name") in TARGET_OBJECTS 
+            and o.get("confidence", 0.0) > 0.25
         ]
         self.get_logger().info(f"Detected targets: {detected_targets}")
 
-        # TODO: timestamps? of current_scan vs this image message may be off
-        # NOTE: we only handle one object at a time for now
+        # NOTE: we only handle detecting one target at a time for now
+        # but this could be extended to handle multiple targets
         if len(detected_targets) == 1:
             detected_target = detected_targets[0]
 
+            # log detected object if it has not already been found
             if detected_target["name"] not in self.memory:
                 self.get_logger().info(f"Detected target: {detected_target}")
-                # TODO: get current position of the robot and map the detected object to the lidar scan
                 map_point = self.get_lidar_point(
                     scan_msg,
                     detected_target,
@@ -157,6 +158,7 @@ class UltralyticsNode(Node):
 
     def finish_map_transform(self, point, object_name):
         try:
+            # NOTE: hack to try and deal with the sync issues for transforming between frames
             point.header.stamp = rclpy.time.Time(seconds=0).to_msg()
             map_point = self.tf_buffer.transform(
                 point,
@@ -265,7 +267,7 @@ class UltralyticsNode(Node):
             if (
                 not math.isfinite(distance)
                 or not scan.range_min <= distance <= scan.range_max
-                # or distance > MAX_LANDMARK_RANGE
+                or distance > MAX_LANDMARK_RANGE
             ):
                 continue
 
@@ -322,8 +324,9 @@ class UltralyticsNode(Node):
             self.get_logger().warning("No LiDAR returns project inside detection box")
             return None
 
-        # Split large depth gaps, then use the densest cluster; tune the gap for the sensor.
+        # Split large depth gaps, then use the densest cluster
         ordered = matches[np.argsort(matches[:, 2])]
+        # NOTE: may want to adjust threshold (0.25) for splitting clusters based on depth gaps
         clusters = np.split(ordered, np.flatnonzero(np.diff(ordered[:, 2]) > 0.25) + 1)
         cluster = max(
             clusters, key=lambda group: (len(group), -float(np.median(group[:, 2])))
