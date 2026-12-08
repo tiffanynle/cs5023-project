@@ -28,22 +28,10 @@ MAX_LANDMARK_RANGE = 1.0  # meters
 
 # TODO: store objects seen in memory
 TARGET_OBJECTS = {
-    # "person": 0,
     "backpack": 24,
-    # "scissors": 76,
-    # "chair": 56,
-    # "bottle": 39,
     "cup": 41,
-    # "fork": 42,
-    # "knife": 43,
-    # "spoon": 44,
-    # "bowl": 45,
+    "orange": 49,
     "banana": 46,
-    # "keyboard": 66,
-    # "handbag": 26,
-    # "apple": 47,
-    # "laptop": 64,
-    # "stop sign": 11,
 }
 
 
