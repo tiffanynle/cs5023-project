@@ -36,7 +36,7 @@ class HaltCollisionNode(Node):
         """
         for det in msg.detections:
             if det.type == 1:  # BUMPED
-                self.timeout = 35
+                self.timeout = 150
                 self.get_logger().warn("Collisions! ~>.<~")
 
         # if msg.contacts:
